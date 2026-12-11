@@ -148,6 +148,10 @@ result, err := cad.Volume(&cadlib.VolumeParameters{EntityIDs: []string{"B1_TE5"}
   apart. The codes are listed in [ERRORS.md](ERRORS.md). The exception is a
   failure in the bindings to marshal an argument or unmarshal a result, which
   is returned as a plain `error` wrapping the `encoding/json` error.
+- **Tests** can use `cadlib.Mock("testdata/cad")` in place of `Load`: it answers
+  queries from JSON files in that directory, with no authentication or network.
+  `cad.Recording(dir)` writes those files from a loaded `Cad`'s real queries.
+  See [MOCKING.md](MOCKING.md).
 
 The API reference is on
 [pkg.go.dev](https://pkg.go.dev/github.com/SimScaleGmbH/simscale-go-cadlib).

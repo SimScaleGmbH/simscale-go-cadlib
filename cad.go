@@ -48,7 +48,12 @@ type CadExpectedError struct {
 }
 
 func (e *CadExpectedError) Error() string {
-	return fmt.Sprintf("Expected cad lib error: %s", e.ErrorCode)
+	if len(e.ErrorDetails) == 0 {
+		return fmt.Sprintf("Expected cad lib error: %s", e.ErrorCode)
+	}
+	// The details were decoded from JSON, so encoding them back cannot fail.
+	details, _ := json.Marshal(e.ErrorDetails)
+	return fmt.Sprintf("Expected cad lib error: %s %s", e.ErrorCode, details)
 }
 
 // CadUnexpectedError is returned when an unexpected internal error occurs in the CAD library.
@@ -122,7 +127,7 @@ type Cad struct {
 // present and any other key is ignored. A caller holding raw JSON text passes it as a
 // json.RawMessage, which marshals verbatim; a plain string would marshal to a JSON string and be
 // rejected with invalid-cad-model-json. The error codes it can return are listed in
-// https://github.com/SimScaleGmbH/simscale-go-cadlib/blob/main/ERRORS.md. An entry that
+// https://github.com/SimScaleGmbH/simscale-go-cadlib/blob/HEAD/ERRORS.md. An entry that
 // cannot be marshalled to JSON at all returns a plain error.
 func Load(entry any) (*Cad, error) {
 	// Fail fast if the native library is incompatible with these bindings
@@ -142,6 +147,64 @@ func Load(entry any) (*Cad, error) {
 	var handle *C.CadHandle
 	if err := withErrorHandling(func(e **C.char) C.int {
 		return C.cad_load(cCadModel, &handle, e)
+	}); err != nil {
+		return nil, err
+	}
+
+	return &Cad{handle: handle}, nil
+}
+
+// Mock creates a Cad instance that answers queries from JSON files in dir, for tests that must
+// run without authentication or network.
+//
+//	cad, err := cadlib.Mock("testdata/cad")
+//
+// Each query reads <dir>/<query>.json, named after the query in snake_case (volume.json,
+// entities.json, ...), and returns the entry matching its parameters. A query no entry matches
+// fails with a *CadUnexpectedError naming the file and the parameters. The format is described in
+// https://github.com/SimScaleGmbH/simscale-go-cadlib/blob/HEAD/MOCKING.md. Mock returns a
+// *CadUnexpectedError if dir is not a directory.
+func Mock(dir string) (*Cad, error) {
+	if err := checkLibVersion(); err != nil {
+		return nil, &CadUnexpectedError{Message: err.Error()}
+	}
+
+	cDir := C.CString(dir)
+	defer freeCString(cDir)
+
+	var handle *C.CadHandle
+	if err := withErrorHandling(func(e **C.char) C.int {
+		return C.cad_mock(cDir, &handle, e)
+	}); err != nil {
+		return nil, err
+	}
+
+	return &Cad{handle: handle}, nil
+}
+
+// Recording returns a new Cad that runs the queries of c and also records their outcome into
+// dir, in the format Mock reads, so a test can record its responses once against a real model
+// and replay them offline.
+//
+//	cad, err := loaded.Recording("testdata/cad")
+//
+// Each query writes its parameters and its response, or the *CadExpectedError it fails with, into
+// <dir>/<query>.json, and the STL files of a query that writes them into <dir>/<query>/<n>. An
+// entry with the same parameters is replaced. Errors that say nothing about the model, such as a
+// network failure, are not recorded. dir is created if it does not exist. c is left as it was,
+// and both are closed separately. Recording returns a *CadUnexpectedError if c comes from Mock or
+// dir cannot be created.
+func (c *Cad) Recording(dir string) (*Cad, error) {
+	if c.handle == nil {
+		return nil, errors.New("cad handle is nil or has been closed")
+	}
+
+	cDir := C.CString(dir)
+	defer freeCString(cDir)
+
+	var handle *C.CadHandle
+	if err := withErrorHandling(func(e **C.char) C.int {
+		return C.cad_recording(c.handle, cDir, &handle, e)
 	}); err != nil {
 		return nil, err
 	}
@@ -211,10 +274,10 @@ func (c *Cad) executeQuery(queryFn func(*C.char, **C.char, **C.char) C.int, para
 // exist, and files in it with the same names are overwritten.
 //
 // tessellation_type, max_facet_width and allowed_facet_faults_level
-// apply to Parasolid models, and tessellation_type has to be set explicitly;
-// feature_size, adaptivity and max_edge_length apply to nTop models
-// and all default when omitted. tess_surface_area is set in the response
-// only when calculate_area is requested.
+// apply to Parasolid models; feature_size, adaptivity and
+// max_edge_length apply to nTop models. Every parameter defaults when
+// omitted, and so does a query without parameters. tess_surface_area is
+// set in the response only when calculate_area is requested.
 //
 // Supported for Parasolid, STL and nTop models.
 //
@@ -503,11 +566,12 @@ func (c *Cad) DetectEnclosure(params *DetectEnclosureParameters) (*DetectEnclosu
 	return &result, nil
 }
 
-// DetectCommonRotation detects the rotation axis and center shared by the given faces.
+// DetectCommonRotation detects the rotation axis, center and radius shared by the given faces.
 //
 // All the given faces must be rotationally aligned about a single axis; the
 // query fails if they are not, or if no axis can be determined. The response
-// gives the direction of that axis and a point on it.
+// gives the direction of that axis, a point on it, and the distance from the
+// axis to the faces.
 //
 // Supported only for Parasolid models. Other formats fail with
 // query-type-unsupported-for-cad-format.

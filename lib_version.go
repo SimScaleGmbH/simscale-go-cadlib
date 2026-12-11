@@ -3,4 +3,4 @@
 package cadlib
 
 // libVersion is the native library version these bindings require, exactly.
-const libVersion = "1.0.0"
+const libVersion = "2.0.0"

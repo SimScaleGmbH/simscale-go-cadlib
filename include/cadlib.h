@@ -139,6 +139,7 @@ typedef struct CadColorsResponse {
 typedef struct CadDetectCommonRotationResponse {
     struct CadVector3 center;
     struct CadVector3 axis;
+    const double *radius;
 } CadDetectCommonRotationResponse;
 
 typedef struct CadDetectCommonRotationParameters {
@@ -413,10 +414,10 @@ void cad_colors_response_free(struct CadColorsResponse *ptr);
 int cad_colors_t(struct CadHandle *handle, struct CadColorsResponse **out_result, char **out_error);
 
 /**
- * Free a Cad handle created by `cad_load`.
+ * Free a Cad handle created by `cad_load`, `cad_mock` or `cad_recording`.
  *
  * # Safety
- * - `handle` must be a valid handle from `cad_load` or null
+ * - `handle` must be a valid handle from `cad_load`, `cad_mock` or `cad_recording`, or null
  * - The handle must not be used after this call
  */
 void cad_destroy(struct CadHandle *handle);
@@ -591,7 +592,7 @@ int cad_generate_comfort_map_disc_t(struct CadHandle *handle,
  *
  * # Errors
  * `CAD_ERROR_EXPECTED` carries one of these error codes (see
- * <https://github.com/SimScaleGmbH/simscale-go-cadlib/blob/main/ERRORS.md>):
+ * <https://github.com/SimScaleGmbH/simscale-go-cadlib/blob/HEAD/ERRORS.md>):
  * - `invalid-cad-model-json`: The entry is not a JSON object.
  * - `unsupported-cad-model-data-type`: The entry declares a `dataType` this library is not compatible with.
  * - `unsupported-cad-model-source-type`: The entry declares a `source.type` other than `EXTERNAL`.
@@ -641,6 +642,31 @@ int cad_material_points_t(struct CadHandle *handle,
                           const struct CadMaterialPointsParameters *params,
                           struct CadMaterialPointsResponse **out_result,
                           char **out_error);
+
+/**
+ * Create a new Cad handle that answers queries from JSON files in a directory, for tests that
+ * must run without authentication or network.
+ *
+ * Each query reads `<dir>/<query>.json`, named after the query (`volume.json`, `entities.json`,
+ * ...), and returns the entry matching its parameters. A query no entry matches fails with
+ * `CAD_ERROR_RUNTIME`. The format is described in `MOCKING.md`.
+ *
+ * # Parameters
+ * - `dir`: A null-terminated C string holding the path of the directory.
+ * - `out_handle`: Pointer to receive the created handle
+ * - `out_error`: Optional pointer to receive error message (caller must free with `cad_free_string`)
+ *
+ * # Returns
+ * - `CAD_OK` on success
+ * - `CAD_ERROR_RUNTIME` if `dir` is not a directory
+ *
+ * # Safety
+ * - `dir` must be a valid null-terminated string
+ * - `out_handle` must be a valid pointer
+ */
+int cad_mock(const char *dir,
+             struct CadHandle **out_handle,
+             char **out_error);
 
 /**
  * Execute a `model_metrics` query and return results as JSON.
@@ -710,6 +736,36 @@ int cad_planar_patch_primitives_t(struct CadHandle *handle,
                                   const struct CadPlanarPatchPrimitivesParameters *params,
                                   struct CadPlanarPatchPrimitivesResponse **out_result,
                                   char **out_error);
+
+/**
+ * Create a new Cad handle that runs the queries of `handle` and records their outcome into a
+ * directory, in the format `cad_mock` reads, so a test can record its responses once against a
+ * real model and replay them offline.
+ *
+ * Each query of the new handle also writes its parameters and its response, or the expected error
+ * it fails with, into `<dir>/<query>.json`, and the STL files of a query that writes them into
+ * `<dir>/<query>/<n>`. An entry with the same parameters is replaced. The directory is created if
+ * it does not exist. `handle` is left as it was; both handles are freed with `cad_destroy`.
+ *
+ * # Parameters
+ * - `handle`: A handle from `cad_load` or `cad_recording`.
+ * - `dir`: A null-terminated C string holding the path of the directory.
+ * - `out_handle`: Pointer to receive the created handle
+ * - `out_error`: Optional pointer to receive error message (caller must free with `cad_free_string`)
+ *
+ * # Returns
+ * - `CAD_OK` on success
+ * - `CAD_ERROR_RUNTIME` if `handle` comes from `cad_mock`, or `dir` cannot be created
+ *
+ * # Safety
+ * - `handle` must be a valid handle, or null
+ * - `dir` must be a valid null-terminated string
+ * - `out_handle` must be a valid pointer
+ */
+int cad_recording(struct CadHandle *handle,
+                  const char *dir,
+                  struct CadHandle **out_handle,
+                  char **out_error);
 
 /**
  * Execute a `tessellate` query, save results to `dest_dir`, and return metadata as JSON.

@@ -115,6 +115,9 @@ type DetectCommonRotationResponse struct {
 	Center Vector3 `json:"center"`
 	// Axis of common rotation
 	Axis Vector3 `json:"axis"`
+	// Radius of common rotation, measured from the axis to the faces, when
+	// available
+	Radius *float64 `json:"radius,omitempty"`
 }
 
 // DetectEnclosureParameters parameters for detect enclosure query
@@ -335,13 +338,14 @@ type TessellateFacesResponse struct {
 
 // TessellateParameters parameters for tessellate query
 type TessellateParameters struct {
-	// If true, one STL file is written per face; if false, one per region
+	// If true, one STL file is written per face; if false, one per region.
+	// Defaults to false when omitted
 	WriteOneFilePerFace bool `json:"writeOneFilePerFace"`
 	// If true, computes the surface area of the tessellation and returns it as
-	// `tess_surface_area` in the response
+	// `tess_surface_area` in the response. Defaults to false when omitted
 	CalculateArea bool `json:"calculateArea"`
 	// Supported only for Parasolid models. Defines the tessellation strategy.
-	// Has no default: the query fails with `invalid-parameter` if it is not set
+	// Defaults to `chordTol` when omitted
 	TessellationType *TessellationType `json:"tessellationType,omitempty"`
 	// Supported only for Parasolid models. Maximum facet width, used when `tessellation_type`
 	// is `maxFacetWidth`. If omitted, it is computed from the bounding box of the body
